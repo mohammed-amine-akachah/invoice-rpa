@@ -4,6 +4,7 @@ from pathlib import Path
 import pandas as pd
 
 INVOICES_DIR = Path("Factures")
+THRESHOLD = 1000
 FIELDS = {
     "N°": "Numero",
     "Fournisseur": "Fournisseur",
@@ -30,5 +31,11 @@ def load_invoices(folder):
     return pd.DataFrame([extract_invoice(p) for p in detect_invoices(folder)])
 
 
+def decide_status(amount):
+    return "Normal" if amount <= THRESHOLD else "À contrôler"
+
+
 if __name__ == "__main__":
-    print(load_invoices(INVOICES_DIR))
+    invoices = load_invoices(INVOICES_DIR)
+    invoices["Statut"] = invoices["Montant"].apply(decide_status)
+    print(invoices)
