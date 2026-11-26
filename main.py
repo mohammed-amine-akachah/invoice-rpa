@@ -1,4 +1,5 @@
 import re
+import shutil
 from pathlib import Path
 
 import pandas as pd
@@ -12,6 +13,7 @@ FIELDS = {
     "Date": "Date",
     "Montant": "Montant",
 }
+STATUS_DIRS = {"Normal": "Traitees", "À contrôler": "A_controler"}
 
 
 def detect_invoices(folder):
@@ -25,6 +27,7 @@ def extract_invoice(path):
         match = re.search(rf"^{label}:[ \t]*(.+)$", text, re.MULTILINE)
         data[column] = match.group(1).strip() if match else None
     data["Montant"] = float(data["Montant"].replace("MAD", "").strip())
+    data["Fichier"] = path
     return data
 
 
@@ -38,7 +41,8 @@ def decide_status(amount):
 
 def generate_report(invoices, path):
     with pd.ExcelWriter(path, engine="openpyxl") as writer:
-        invoices.to_excel(writer, index=False, sheet_name="Factures")
+        table = invoices.drop(columns="Fichier")
+        table.to_excel(writer, index=False, sheet_name="Factures")
         sheet = writer.sheets["Factures"]
         for cell in sheet["D"][1:]:
             cell.number_format = '#,##0.00 "MAD"'
@@ -46,8 +50,16 @@ def generate_report(invoices, path):
             sheet.column_dimensions[letter].width = 18
 
 
+def classify_invoices(invoices, folder):
+    for name in STATUS_DIRS.values():
+        (folder / name).mkdir(exist_ok=True)
+    for source, status in zip(invoices["Fichier"], invoices["Statut"]):
+        shutil.copy2(source, folder / STATUS_DIRS[status] / source.name)
+
+
 if __name__ == "__main__":
     invoices = load_invoices(INVOICES_DIR)
     invoices["Statut"] = invoices["Montant"].apply(decide_status)
     generate_report(invoices, REPORT_PATH)
-    print(invoices)
+    classify_invoices(invoices, INVOICES_DIR)
+    print(invoices.drop(columns="Fichier"))
