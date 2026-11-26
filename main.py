@@ -4,6 +4,7 @@ from pathlib import Path
 import pandas as pd
 
 INVOICES_DIR = Path("Factures")
+REPORT_PATH = Path("rapport_factures.xlsx")
 THRESHOLD = 1000
 FIELDS = {
     "N°": "Numero",
@@ -35,7 +36,18 @@ def decide_status(amount):
     return "Normal" if amount <= THRESHOLD else "À contrôler"
 
 
+def generate_report(invoices, path):
+    with pd.ExcelWriter(path, engine="openpyxl") as writer:
+        invoices.to_excel(writer, index=False, sheet_name="Factures")
+        sheet = writer.sheets["Factures"]
+        for cell in sheet["D"][1:]:
+            cell.number_format = '#,##0.00 "MAD"'
+        for letter in "ABCDE":
+            sheet.column_dimensions[letter].width = 18
+
+
 if __name__ == "__main__":
     invoices = load_invoices(INVOICES_DIR)
     invoices["Statut"] = invoices["Montant"].apply(decide_status)
+    generate_report(invoices, REPORT_PATH)
     print(invoices)
