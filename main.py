@@ -1,3 +1,4 @@
+import logging
 import math
 import os
 import re
@@ -10,6 +11,7 @@ import pandas as pd
 
 INVOICES_DIR = Path("Factures")
 REPORT_PATH = Path("rapport_factures.xlsx")
+LOG_PATH = Path("log.txt")
 THRESHOLD = 1000
 FIELDS = {
     "N°": "Numero",
@@ -18,6 +20,20 @@ FIELDS = {
     "Montant": "Montant",
 }
 STATUS_DIRS = {"Normal": "Traitees", "À contrôler": "A_controler"}
+
+logger = logging.getLogger(__name__)
+
+
+def setup_logging(path):
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s | %(levelname)s | %(message)s",
+        datefmt="%Y-%m-%d %H:%M:%S",
+        handlers=[
+            logging.FileHandler(path, encoding="utf-8"),
+            logging.StreamHandler(),
+        ],
+    )
 
 
 def detect_invoices(folder):
@@ -54,10 +70,12 @@ def extract_invoice(path):
 def load_invoices(folder):
     rows = []
     for path in detect_invoices(folder):
+        logger.info("Facture détectée : %s", path.name)
         try:
             rows.append(extract_invoice(path))
+            logger.info("Extraction réussie : %s", path.name)
         except ValueError as error:
-            print(f"Erreur {path.name} : {error}")
+            logger.error("%s : %s", path.name, error)
     return pd.DataFrame(rows, columns=[*FIELDS, "Fichier"])
 
 
@@ -74,6 +92,7 @@ def generate_report(invoices, path):
             cell.number_format = '#,##0.00 "MAD"'
         for letter in "ABCDE":
             sheet.column_dimensions[letter].width = 18
+    logger.info("Rapport généré : %s", path)
 
 
 def classify_invoices(invoices, folder):
@@ -81,6 +100,7 @@ def classify_invoices(invoices, folder):
         (folder / name).mkdir(exist_ok=True)
     for source, status in zip(invoices["Fichier"], invoices["Statut"]):
         shutil.copy2(source, folder / STATUS_DIRS[status] / source.name)
+        logger.info("%s classée dans %s", source.name, STATUS_DIRS[status])
 
 
 def build_message(invoice, sender, recipient):
@@ -107,13 +127,16 @@ def send_notifications(invoices):
         server.login(user, password)
         for _, invoice in flagged.iterrows():
             server.send_message(build_message(invoice, user, recipient))
-            print(f"E-mail envoyé : {invoice['N°']}")
+            logger.info("E-mail envoyé : %s", invoice["N°"])
 
 
 if __name__ == "__main__":
+    setup_logging(LOG_PATH)
+    logger.info("Démarrage du robot")
     invoices = load_invoices(INVOICES_DIR)
     invoices["Statut"] = invoices["Montant"].apply(decide_status)
     generate_report(invoices, REPORT_PATH)
     classify_invoices(invoices, INVOICES_DIR)
     send_notifications(invoices)
     print(invoices.drop(columns="Fichier"))
+    logger.info("Fin du traitement")
