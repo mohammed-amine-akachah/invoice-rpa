@@ -1,3 +1,4 @@
+import math
 import os
 import re
 import shutil
@@ -23,19 +24,41 @@ def detect_invoices(folder):
     return sorted(folder.glob("*.txt"))
 
 
+def parse_amount(value):
+    try:
+        amount = float(value.replace("MAD", "").strip())
+    except ValueError:
+        raise ValueError(f"montant incorrect : {value}")
+    if not math.isfinite(amount) or amount <= 0:
+        raise ValueError(f"montant incorrect : {value}")
+    return amount
+
+
 def extract_invoice(path):
-    text = path.read_text(encoding="utf-8-sig")
+    try:
+        text = path.read_text(encoding="utf-8-sig")
+    except (OSError, UnicodeDecodeError):
+        raise ValueError("fichier illisible")
     data = {}
     for column, label in FIELDS.items():
         match = re.search(rf"^{label}:[ \t]*(.+)$", text, re.MULTILINE)
-        data[column] = match.group(1).strip() if match else None
-    data["Montant"] = float(data["Montant"].replace("MAD", "").strip())
+        data[column] = match.group(1).strip() if match else ""
+    missing = [FIELDS[column] for column in FIELDS if not data[column]]
+    if missing:
+        raise ValueError(f"information manquante : {', '.join(missing)}")
+    data["Montant"] = parse_amount(data["Montant"])
     data["Fichier"] = path
     return data
 
 
 def load_invoices(folder):
-    return pd.DataFrame([extract_invoice(p) for p in detect_invoices(folder)])
+    rows = []
+    for path in detect_invoices(folder):
+        try:
+            rows.append(extract_invoice(path))
+        except ValueError as error:
+            print(f"Erreur {path.name} : {error}")
+    return pd.DataFrame(rows, columns=[*FIELDS, "Fichier"])
 
 
 def decide_status(amount):
