@@ -43,3 +43,6 @@ py main.py
 ```powershell
 py -m pytest
 ```
+## License
+
+MIT, see [LICENSE](LICENSE).
